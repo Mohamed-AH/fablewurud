@@ -58,8 +58,8 @@ The route probes `Content-Length` (HEAD on the R2 URL) and auto-selects URL vs u
 **Phase 2 — Large-file upload fallback (20–50 MB)** ✅ (2026-11-30)
 - HEAD probe for size; ≤20 MB send-by-URL, 20–50 MB download from R2 + multipart upload (`sendByUpload`, global `FormData`/`Blob`, no deps), >50 MB refused (`tooLarge`). Filename/MIME via `audioFileMeta`.
 
-**Phase 3 — Auto-edit self-link (nice-to-have)** ☐
-- After posting, `editMessageCaption` to insert the post's own `t.me/daririhasan/<message_id>` link into the footer. Requires granting the bot **Edit Messages**.
+**Phase 3 — Auto-edit self-link** ✅ (2026-11-30)
+- After posting, `editMessageCaption` rewrites the "listen via Telegram" box's bare channel URL to the post's own `t.me/<channel>/<message_id>` link (regex `https://t.me/<ch>(?!/)`; WhatsApp/site links untouched). Best-effort (`selfLinked`); needs the bot's **Edit Messages** right (granted 2026-11-30).
 
 **Out of scope:** PDFs/publications (`sendDocument` later); Najmi channel; scheduling/auto-posting (manual button only).
 
