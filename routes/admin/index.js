@@ -790,18 +790,37 @@ router.post('/series/:id/edit', isAdmin, async (req, res) => {
 
     console.log(`[Series Edit] ID: ${req.params.id}, Category: ${category} -> ${validCategory}, isVisible: ${isVisibleBool}, parentSeriesId: ${validParentId}, Tags: ${JSON.stringify(tagsArray)}, DisplayOptions: ${JSON.stringify(displayOptions)}`);
 
-    await Series.findByIdAndUpdate(req.params.id, {
+    const update = {
       titleArabic,
       titleEnglish,
       category: validCategory,
       descriptionArabic,
       descriptionEnglish,
       tags: tagsArray,
-      bookAuthor: bookAuthor || null,
       isVisible: isVisibleBool,
       parentSeriesId: validParentId,
       displayOptions
-    });
+    };
+
+    // GUARD: never blank a non-empty author on save. The edit form always
+    // pre-fills bookAuthor, so an empty submit is almost always accidental
+    // (a stale/partial submit). Only write bookAuthor when a non-empty value
+    // is submitted; otherwise leave the existing value untouched — and log it
+    // so we can see what triggers the empty submit. (To intentionally clear an
+    // author, do it directly; this path preserves it.)
+    const submittedAuthor = (bookAuthor || '').trim();
+    if (submittedAuthor) {
+      update.bookAuthor = submittedAuthor;
+    } else {
+      const existing = await Series.findById(req.params.id).select('bookAuthor').lean();
+      if (existing && existing.bookAuthor) {
+        console.warn(`[Series Edit] Empty bookAuthor submitted for ${req.params.id} — PRESERVING existing "${existing.bookAuthor}". referer=${req.get('referer') || '-'} user=${(req.user && req.user.email) || '-'}`);
+        captureException(new Error(`Empty bookAuthor submit would have blanked series ${req.params.id}`), req);
+      }
+      // else: no existing author and none submitted — nothing to do.
+    }
+
+    await Series.findByIdAndUpdate(req.params.id, update);
 
     // Invalidate homepage cache
     invalidateHomepageCache();
