@@ -602,6 +602,82 @@ router.post('/series/new', isAdmin, async (req, res) => {
   }
 });
 
+// @route   GET /admin/series/duplicates
+// @desc    READ-ONLY diagnostic: list series whose Arabic title appears more
+//          than once (same title = likely duplicate), with each copy's author
+//          + real lecture count, so a "reverting" author can be traced to the
+//          right series. Nothing is modified.
+// @access  Private (Admin only)
+router.get('/series/duplicates', isAdmin, async (req, res) => {
+  try {
+    const { Series, Lecture } = require('../../models');
+    const series = await Series.find({}, 'titleArabic bookAuthor bookTitle lectureCount shortId slug sheikhId')
+      .populate('sheikhId', 'nameArabic')
+      .lean();
+
+    // Real lecture counts per series (lectureCount can drift).
+    const counts = await Lecture.aggregate([
+      { $match: { seriesId: { $ne: null } } },
+      { $group: { _id: '$seriesId', n: { $sum: 1 } } }
+    ]);
+    const countMap = {};
+    counts.forEach(c => { countMap[String(c._id)] = c.n; });
+
+    // Group by normalized (trimmed, collapsed-whitespace) Arabic title.
+    const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+    const groups = {};
+    series.forEach(s => {
+      const k = norm(s.titleArabic);
+      (groups[k] = groups[k] || []).push(s);
+    });
+    const dupGroups = Object.entries(groups)
+      .filter(([, arr]) => arr.length > 1)
+      .sort((a, b) => b[1].length - a[1].length);
+
+    const esc = t => String(t == null ? '' : t)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    let rows = '';
+    if (!dupGroups.length) {
+      rows = '<p style="color:#2e7d32;font-weight:600;">No duplicate series titles found. Every title is unique.</p>';
+    } else {
+      dupGroups.forEach(([title, arr]) => {
+        rows += `<h3 style="margin:22px 0 6px;direction:rtl;text-align:right;">${esc(title)} <span style="color:#c0392b;">(${arr.length} copies)</span></h3>`;
+        rows += '<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:13px;"><tr style="background:#f3f3f3;">'
+          + '<th>shortId</th><th>Author (bookAuthor)</th><th>Real lectures</th><th>stored count</th><th>_id</th><th>Edit</th></tr>';
+        arr.forEach(s => {
+          const real = countMap[String(s._id)] || 0;
+          const author = s.bookAuthor ? esc(s.bookAuthor) : '<span style="color:#c0392b;">(empty)</span>';
+          rows += `<tr>`
+            + `<td>${esc(s.shortId)}</td>`
+            + `<td style="direction:rtl;text-align:right;">${author}</td>`
+            + `<td style="text-align:center;font-weight:600;">${real}</td>`
+            + `<td style="text-align:center;color:#888;">${esc(s.lectureCount)}</td>`
+            + `<td style="font-family:monospace;font-size:11px;">${esc(s._id)}</td>`
+            + `<td><a href="/admin/series/${s._id}/edit">edit</a></td>`
+            + `</tr>`;
+        });
+        rows += '</table>';
+      });
+    }
+
+    res.set('Cache-Control', 'no-store');
+    res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">`
+      + `<meta name="viewport" content="width=device-width, initial-scale=1">`
+      + `<title>Duplicate Series Check</title></head>`
+      + `<body style="font-family:system-ui,Segoe UI,Tahoma,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;">`
+      + `<h1 style="font-size:20px;">Duplicate Series Check <span style="font-size:13px;font-weight:400;color:#888;">(read-only)</span></h1>`
+      + `<p style="font-size:13px;color:#555;">Groups below share the same Arabic title. If "معارج القبول …" appears with 2+ copies, the author is set on one copy but your lectures are on another. "Real lectures" is the live count; the copy with the lectures is the one to keep.</p>`
+      + rows
+      + `<p style="margin-top:24px;"><a href="/admin/manage">← Back to Manage</a></p>`
+      + `</body></html>`);
+  } catch (error) {
+    console.error('Series duplicates check error:', error);
+    captureException(error, req);
+    res.status(500).send('Error running duplicate check');
+  }
+});
+
 // @route   GET /admin/series/:id/edit
 // @desc    Edit series page
 // @access  Private (Admin only)
