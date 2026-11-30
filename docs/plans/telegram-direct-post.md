@@ -55,8 +55,8 @@ The route probes `Content-Length` (HEAD on the R2 URL) and auto-selects URL vs u
 - Lecture `telegram` subdoc; admin route; preview modal with editable caption; `sendAudio` by URL; posted-state + button states; error surfacing; `TELEGRAM_CHANNEL_ID` env + validation.
 - Covers the common case (optimized lectures ≤20 MB).
 
-**Phase 2 — Large-file upload fallback (20–50 MB)** ☐
-- HEAD probe for size; stream R2 → multipart upload when 20–50 MB; skip + message >50 MB.
+**Phase 2 — Large-file upload fallback (20–50 MB)** ✅ (2026-11-30)
+- HEAD probe for size; ≤20 MB send-by-URL, 20–50 MB download from R2 + multipart upload (`sendByUpload`, global `FormData`/`Blob`, no deps), >50 MB refused (`tooLarge`). Filename/MIME via `audioFileMeta`.
 
 **Phase 3 — Auto-edit self-link (nice-to-have)** ☐
 - After posting, `editMessageCaption` to insert the post's own `t.me/daririhasan/<message_id>` link into the footer. Requires granting the bot **Edit Messages**.
