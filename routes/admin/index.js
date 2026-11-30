@@ -1247,11 +1247,27 @@ router.post('/lectures/:id/post-to-telegram', isAdmin, async (req, res) => {
       return res.status(502).json({ success: false, tooLarge: !!result.tooLarge, message: result.error || 'Telegram post failed.' });
     }
 
-    await Lecture.findByIdAndUpdate(req.params.id, {
+    const update = {
       telegram: { posted: true, messageId: result.messageId, postedAt: new Date() }
-    });
+    };
+    // Backfill the lecture's duration from what Telegram extracted (also fixes
+    // the public site), when it had none saved.
+    let durationBackfilled = false;
+    if ((!lecture.duration || lecture.duration <= 0) && result.extractedDuration) {
+      update.duration = result.extractedDuration;
+      update.durationVerified = true;
+      durationBackfilled = true;
+    }
+    await Lecture.findByIdAndUpdate(req.params.id, update);
+    if (durationBackfilled) invalidateHomepageCache(); // refresh listings showing the duration
 
-    res.json({ success: true, messageId: result.messageId, link: messageLink(result.messageId) });
+    res.json({
+      success: true,
+      messageId: result.messageId,
+      link: messageLink(result.messageId),
+      durationBackfilled,
+      duration: update.duration || lecture.duration
+    });
   } catch (error) {
     console.error('Telegram post error:', error);
     captureException(error, req);
