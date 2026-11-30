@@ -16,8 +16,9 @@
  * (unless the channel has "Sign messages" enabled).
  */
 
+const { fmtDuration, DURATION_PLACEHOLDER } = require('./telegramCaption');
+
 const TG_API = 'https://api.telegram.org';
-const URL_SIZE_LIMIT = 20 * 1024 * 1024;    // Bot API send-by-URL cap (20 MB)
 const UPLOAD_SIZE_LIMIT = 50 * 1024 * 1024; // Bot API multipart-upload cap (50 MB)
 const CAPTION_LIMIT = 1024;                 // Bot API audio-caption cap
 
@@ -47,7 +48,15 @@ async function remoteSize(url) {
 
 /**
  * Post a lecture's audio + caption to the channel.
- * @returns {Promise<{ok:boolean, messageId?:number, error?:string, tooLarge?:boolean, size?:number}>}
+ *
+ * Always UPLOADS the bytes (multipart) with an explicit audio MIME type, rather
+ * than handing Telegram the URL — sending by URL let R2's generic content-type
+ * (octet-stream) make Telegram render the post as a FILE instead of an audio
+ * player. Uploading with audio/mp4 forces the audio player every time. Telegram
+ * also extracts the real duration from the uploaded file and returns it, which
+ * we use to fill the caption's {المدة} placeholder and backfill the lecture.
+ *
+ * @returns {Promise<{ok:boolean, messageId?:number, extractedDuration?:number, captionEdited?:boolean, error?:string, tooLarge?:boolean, size?:number}>}
  */
 async function postLectureAudio({ audioUrl, caption, title, performer, duration }) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -62,10 +71,7 @@ async function postLectureAudio({ audioUrl, caption, title, performer, duration 
     return { ok: false, error: `Caption is ${[...caption].length} chars; Telegram's limit is ${CAPTION_LIMIT}. Trim it in the preview.` };
   }
 
-  // Choose the delivery method by file size:
-  //   ≤20 MB (or unknown) → send-by-URL (Telegram fetches it; cheapest)
-  //   20–50 MB            → download from storage + multipart upload the bytes
-  //   >50 MB              → refuse (Bot API hard cap; needs a self-hosted API server)
+  // Refuse up front anything over the Bot API's 50 MB upload cap.
   const size = await remoteSize(audioUrl);
   if (size && size > UPLOAD_SIZE_LIMIT) {
     return {
@@ -82,35 +88,37 @@ async function postLectureAudio({ audioUrl, caption, title, performer, duration 
   };
 
   try {
-    const resp = (size && size > URL_SIZE_LIMIT)
-      ? await sendByUpload(endpoint, channel, audioUrl, caption, meta)
-      : await sendByUrl(endpoint, channel, audioUrl, caption, meta);
+    const resp = await sendByUpload(endpoint, channel, audioUrl, caption, meta);
     const data = await resp.json().catch(() => null);
     if (!data || !data.ok) {
       const desc = (data && data.description) || `HTTP ${resp.status}`;
       return { ok: false, error: `Telegram rejected the post: ${desc}` };
     }
-    const messageId = data.result.message_id;
+    const result = data.result;
+    const messageId = result.message_id;
+    // Duration Telegram extracted from the uploaded audio (seconds).
+    const extractedDuration = (result.audio && result.audio.duration) ? result.audio.duration : null;
 
-    // Phase 3: now that the post exists, deep-link the "listen via Telegram"
-    // box to THIS post (t.me/<channel>/<id>) instead of the generic channel
-    // link. Best-effort — the post already succeeded, so a failed edit is not
-    // fatal. Needs the bot's "Edit Messages" right and a @username channel.
-    let selfLinked = false;
+    // Post-publish caption edit (best-effort — the post already succeeded):
+    //   (a) fill the {المدة} placeholder from the extracted duration;
+    //   (b) deep-link the "listen via Telegram" box to THIS post.
+    let finalCaption = caption || '';
+    if (extractedDuration && finalCaption.includes(DURATION_PLACEHOLDER)) {
+      finalCaption = finalCaption.split(DURATION_PLACEHOLDER).join(fmtDuration(extractedDuration));
+    }
     const self = messageLink(messageId);
-    if (self && channel.startsWith('@') && caption) {
+    if (self && channel.startsWith('@')) {
       const channelUrl = `https://t.me/${channel.slice(1)}`;
-      // Replace the bare channel URL (not one already followed by /<id>).
       const re = new RegExp(channelUrl.replace(/[.]/g, '\\.') + '(?!/)', 'g');
-      if (re.test(caption)) {
-        const newCaption = caption.replace(re, self);
-        if (newCaption !== caption && [...newCaption].length <= CAPTION_LIMIT) {
-          selfLinked = await editMessageCaption(token, channel, messageId, newCaption);
-        }
-      }
+      if (re.test(finalCaption)) finalCaption = finalCaption.replace(re, self);
     }
 
-    return { ok: true, messageId, selfLinked };
+    let captionEdited = false;
+    if (finalCaption !== (caption || '') && [...finalCaption].length <= CAPTION_LIMIT) {
+      captionEdited = await editMessageCaption(token, channel, messageId, finalCaption);
+    }
+
+    return { ok: true, messageId, extractedDuration, captionEdited };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
   }
@@ -131,20 +139,7 @@ async function editMessageCaption(token, channel, messageId, caption) {
   }
 }
 
-/** ≤20 MB path: hand Telegram the URL as JSON; it fetches the file. */
-function sendByUrl(endpoint, channel, audioUrl, caption, meta) {
-  const body = { chat_id: channel, audio: audioUrl, caption: caption || '' };
-  if (meta.title) body.title = meta.title;
-  if (meta.performer) body.performer = meta.performer;
-  if (meta.duration) body.duration = meta.duration;
-  return fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-}
-
-/** 20–50 MB path: download the file (bounded by the size check) and upload the bytes. */
+/** Download the file (≤50 MB by the size check) and upload the bytes with an explicit audio MIME. */
 async function sendByUpload(endpoint, channel, audioUrl, caption, meta) {
   let fileResp;
   try {

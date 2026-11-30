@@ -17,6 +17,10 @@
 const { arabicOrdinalMasculine } = require('./arabicOrdinal');
 
 const SITE_BASE = 'https://www.rasmihassan.com';
+// Shown in the duration line when the lecture has no saved duration. The
+// Telegram poster fills this in post-publish from the duration Telegram
+// extracts from the uploaded audio.
+const DURATION_PLACEHOLDER = '{المدة}';
 
 /**
  * Series page deep link using just the shortId (the slug segments are SEO-only;
@@ -123,7 +127,7 @@ function khutbaTitle(lecture, series) {
 function buildKhutbaCaption(lecture, series) {
   const title = khutbaTitle(lecture, series);
   const hijri = lecture.dateRecordedHijri || '{التاريخ}';
-  const dur = fmtDuration(lecture.duration) || '{المدة}';
+  const dur = fmtDuration(lecture.duration) || DURATION_PLACEHOLDER;
   const location = (lecture.location && lecture.location !== 'غير محدد') ? lecture.location : 'جامع الورود';
 
   return [
@@ -151,7 +155,7 @@ function buildLessonCaption(lecture, series) {
   const lesson = ordinal ? `الدرس ${ordinal}` : '';
   const hijri = lecture.dateRecordedHijri || '';
   const location = (lecture.location && lecture.location !== 'غير محدد') ? lecture.location : 'جامع الورود';
-  const dur = fmtDuration(lecture.duration) || '{المدة}';
+  const dur = fmtDuration(lecture.duration) || DURATION_PLACEHOLDER;
 
   return [
     `🔸 ${title}`,
@@ -179,4 +183,4 @@ function buildTelegramCaption(lecture, series) {
   return isKhutba(series) ? buildKhutbaCaption(lecture, series) : buildLessonCaption(lecture, series);
 }
 
-module.exports = { buildTelegramCaption, fmtDuration, isKhutba };
+module.exports = { buildTelegramCaption, fmtDuration, isKhutba, DURATION_PLACEHOLDER };
