@@ -39,6 +39,9 @@ function validateEnv() {
   if (!has('TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID')) {
     warnings.push('TELEGRAM_BOT_TOKEN/CHAT_ID — contact form disabled');
   }
+  if (process.env.TELEGRAM_BOT_TOKEN && !process.env.TELEGRAM_CHANNEL_ID) {
+    warnings.push('TELEGRAM_CHANNEL_ID — admin "Post to Telegram" disabled');
+  }
 
   warnings.forEach(w => console.warn(`⚠️ [env] ${w}`));
 

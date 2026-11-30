@@ -156,6 +156,12 @@
                 <td><%= lecture.playCount %></td>
                 <td class="action-links">
                   <a href="#" onclick="copyCaption('<%= lecture._id %>', this); return false;" title="<%= adminLocale === 'ar' ? 'نسخ نص تلجرام' : 'Copy Telegram caption' %>">📋 <%= adminLocale === 'ar' ? 'تلجرام' : 'TG' %></a>
+                  <% var _tgPosted = lecture.telegram && lecture.telegram.posted; %>
+                  <% if (_tgPosted) { %>
+                    <a href="#" onclick="openTelegramModal('<%= lecture._id %>', true); return false;" style="color:#1A5F5A;font-weight:600;" title="<%= adminLocale === 'ar' ? 'نُشر — انقر لإعادة النشر' : 'Posted — click to re-post' %>">✅ <%= adminLocale === 'ar' ? 'نُشر' : 'Posted' %></a>
+                  <% } else if (lecture.audioUrl) { %>
+                    <a href="#" onclick="openTelegramModal('<%= lecture._id %>', false); return false;" title="<%= adminLocale === 'ar' ? 'نشر إلى قناة تلجرام' : 'Post to Telegram channel' %>">📤 <%= adminLocale === 'ar' ? 'نشر' : 'Post' %></a>
+                  <% } %>
                   <a href="/admin/lectures/<%= lecture._id %>/edit">✏️ <%= t('admin_btn_edit') %></a>
                   <a href="#" onclick="togglePublished('<%= lecture._id %>', <%= lecture.published %>); return false;">
                     <%= lecture.published ? '🔒 ' + t('admin_btn_unpublish') : '✅ ' + t('admin_btn_publish') %>
@@ -171,7 +177,13 @@
         </div>
 
         <% var _caps = {}; lectures.forEach(function(l){ _caps[l._id] = l._tgCaption; }); %>
-        <script>window.__tgCaptions = <%- JSON.stringify(_caps).replace(/</g, '\\u003c') %>;</script>
+        <% var _tgmeta = {}; lectures.forEach(function(l){ _tgmeta[l._id] = { file: l.audioFileName || '', posted: !!(l.telegram && l.telegram.posted) }; }); %>
+        <script>
+          window.__tgCaptions = <%- JSON.stringify(_caps).replace(/</g, '\\u003c') %>;
+          window.__tgMeta = <%- JSON.stringify(_tgmeta).replace(/</g, '\\u003c') %>;
+          window.__tgChannel = <%- JSON.stringify(telegramChannel || '').replace(/</g, '\\u003c') %>;
+          window.__tgConfigured = <%= telegramConfigured ? 'true' : 'false' %>;
+        </script>
 
         <!-- Pagination -->
         <% if (pagination.totalPages > 1) { %>
@@ -197,6 +209,35 @@
       <% } %>
     </section>
   </main>
+
+  <!-- Post-to-Telegram preview modal -->
+  <div id="tgModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10000;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:#fff;border-radius:12px;max-width:620px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,.25);">
+      <h3 style="margin:0 0 4px;"><%= adminLocale === 'ar' ? '📤 نشر إلى تلجرام' : '📤 Post to Telegram' %></h3>
+      <div style="font-size:13px;color:#666;margin-bottom:12px;">
+        <%= adminLocale === 'ar' ? 'القناة:' : 'Channel:' %>
+        <strong id="tgChannelLabel" style="direction:ltr;display:inline-block;"></strong>
+        &nbsp;•&nbsp; <%= adminLocale === 'ar' ? 'الملف:' : 'File:' %> <span id="tgFile" style="direction:ltr;"></span>
+      </div>
+      <div id="tgRepostWarn" style="display:none;background:#fff3cd;border:1px solid #ffe69c;color:#7a5b00;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:10px;">
+        ⚠️ <%= adminLocale === 'ar' ? 'هذا الدرس منشور مسبقاً — سيُنشر مرة أخرى.' : 'This lecture was already posted — this will post it again.' %>
+      </div>
+      <div id="tgNotConfigured" style="display:none;background:#f8d7da;border:1px solid #f5c2c7;color:#842029;padding:8px 10px;border-radius:6px;font-size:13px;margin-bottom:10px;">
+        <%= adminLocale === 'ar' ? 'النشر غير مُهيأ (TELEGRAM_CHANNEL_ID غير مضبوط).' : 'Posting is not configured (TELEGRAM_CHANNEL_ID not set).' %>
+      </div>
+      <label style="font-weight:600;font-size:13px;display:block;margin-bottom:6px;">
+        <%= adminLocale === 'ar' ? 'نص المنشور (قابل للتعديل):' : 'Caption (editable):' %>
+      </label>
+      <textarea id="tgCaption" oninput="tgUpdateCount()" style="width:100%;min-height:260px;font-family:inherit;font-size:13px;line-height:1.6;direction:rtl;text-align:right;padding:10px;border:1px solid #ddd;border-radius:6px;box-sizing:border-box;"></textarea>
+      <div style="font-size:12px;color:#888;margin-top:4px;">
+        <span id="tgCount">0</span> / 1024 <%= adminLocale === 'ar' ? 'حرف' : 'chars' %>
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+        <button type="button" class="btn btn-secondary" onclick="closeTelegramModal()"><%= adminLocale === 'ar' ? 'إلغاء' : 'Cancel' %></button>
+        <button type="button" id="tgConfirmBtn" class="btn btn-primary" onclick="confirmTelegramPost()"><%= adminLocale === 'ar' ? 'تأكيد ونشر' : 'Confirm & Post' %></button>
+      </div>
+    </div>
+  </div>
 
   <script>
     const message = document.getElementById('message');
@@ -301,6 +342,72 @@
       message.className = 'message show ' + type;
       setTimeout(() => message.classList.remove('show'), 5000);
     }
+
+    // ---- Post to Telegram (preview + confirm) ----
+    let _tgCurrentId = null, _tgForce = false;
+    const tgConfirmLabel = '<%= adminLocale === "ar" ? "تأكيد ونشر" : "Confirm & Post" %>';
+
+    function tgUpdateCount() {
+      const n = [...document.getElementById('tgCaption').value].length;
+      const el = document.getElementById('tgCount');
+      el.textContent = n;
+      el.style.color = n > 1024 ? '#c0392b' : '#888';
+    }
+
+    function openTelegramModal(id, force) {
+      _tgCurrentId = id;
+      _tgForce = !!force;
+      const cap = (window.__tgCaptions && window.__tgCaptions[id]) || '';
+      const meta = (window.__tgMeta && window.__tgMeta[id]) || {};
+      document.getElementById('tgCaption').value = cap;
+      document.getElementById('tgFile').textContent = meta.file || '—';
+      document.getElementById('tgChannelLabel').textContent = window.__tgChannel || '(not set)';
+      document.getElementById('tgRepostWarn').style.display = force ? 'block' : 'none';
+      document.getElementById('tgNotConfigured').style.display = window.__tgConfigured ? 'none' : 'block';
+      tgUpdateCount();
+      document.getElementById('tgModal').style.display = 'flex';
+    }
+
+    function closeTelegramModal() {
+      document.getElementById('tgModal').style.display = 'none';
+      _tgCurrentId = null;
+    }
+
+    async function confirmTelegramPost() {
+      if (!_tgCurrentId) return;
+      const btn = document.getElementById('tgConfirmBtn');
+      const caption = document.getElementById('tgCaption').value;
+      btn.disabled = true;
+      btn.textContent = '…';
+      try {
+        const resp = await fetch(`/admin/lectures/${_tgCurrentId}/post-to-telegram`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ caption: caption, force: _tgForce })
+        });
+        const data = await resp.json();
+        if (data.success) {
+          showMessage(data.link ? ('✓ ' + data.link) : '✓ Posted', 'success');
+          closeTelegramModal();
+          setTimeout(() => location.reload(), 1800);
+        } else {
+          showMessage(data.message || errorMsg, 'error');
+        }
+      } catch (e) {
+        showMessage(errorMsg + ': ' + e.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = tgConfirmLabel;
+      }
+    }
+
+    // Close modal on overlay click / Esc
+    document.addEventListener('click', function (e) {
+      if (e.target && e.target.id === 'tgModal') closeTelegramModal();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeTelegramModal();
+    });
   </script>
 </body>
 </html>

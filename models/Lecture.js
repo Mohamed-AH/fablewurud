@@ -118,6 +118,12 @@ const lectureSchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  // Telegram channel post state (admin "Post to Telegram" button).
+  telegram: {
+    posted: { type: Boolean, default: false },
+    messageId: { type: Number },
+    postedAt: { type: Date }
+  },
   metadata: {
     type: Object,
     default: {}

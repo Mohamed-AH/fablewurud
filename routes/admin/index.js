@@ -312,6 +312,8 @@ router.get('/manage', isAdmin, async (req, res) => {
       series,
       adminRealm: res.locals.adminRealm,
       searchQuery,
+      telegramChannel: process.env.TELEGRAM_CHANNEL_ID || '',
+      telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHANNEL_ID),
       pagination: { currentPage, totalPages, totalLectures, pageSize: PAGE_SIZE }
     });
   } catch (error) {
@@ -1196,6 +1198,64 @@ router.post('/lectures/:id/toggle-published', isAdmin, async (req, res) => {
     console.error('Toggle published error:', error);
     captureException(error, req);
     res.status(500).json({ success: false, message: 'Error toggling published status' });
+  }
+});
+
+// @route   POST /admin/lectures/:id/post-to-telegram
+// @desc    Post a lecture's audio + caption to the Telegram channel (sendAudio).
+//          Body: { caption?: string (admin-confirmed text), force?: boolean }.
+// @access  Private (Admin only)
+router.post('/lectures/:id/post-to-telegram', isAdmin, async (req, res) => {
+  try {
+    const { Lecture } = require('../../models');
+    const { postLectureAudio, isConfigured, messageLink, CAPTION_LIMIT } = require('../../utils/telegramPoster');
+    const { buildTelegramCaption } = require('../../utils/telegramCaption');
+
+    if (!isConfigured()) {
+      return res.status(400).json({ success: false, message: 'Telegram posting is not configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHANNEL_ID).' });
+    }
+
+    // Lean object (global lean plugin) — persist via findByIdAndUpdate, not .save().
+    const lecture = await Lecture.findById(req.params.id)
+      .populate('seriesId', 'titleArabic titleEnglish bookTitle bookAuthor shortId tags category')
+      .populate('sheikhId', 'nameArabic nameEnglish');
+    if (!lecture) return res.status(404).json({ success: false, message: 'Lecture not found' });
+    if (!lecture.audioUrl) return res.status(400).json({ success: false, message: 'This lecture has no audio file to post.' });
+
+    const force = req.body && req.body.force === true;
+    if (lecture.telegram && lecture.telegram.posted && !force) {
+      return res.status(409).json({ success: false, alreadyPosted: true, message: 'Already posted to Telegram.' });
+    }
+
+    // Prefer the admin-confirmed caption from the preview; else regenerate.
+    let caption = (req.body && typeof req.body.caption === 'string') ? req.body.caption.trim() : '';
+    if (!caption) caption = buildTelegramCaption(lecture, lecture.seriesId);
+    if ([...caption].length > CAPTION_LIMIT) {
+      return res.status(400).json({ success: false, message: `Caption is ${[...caption].length} chars; Telegram's limit is ${CAPTION_LIMIT}. Trim it in the preview.` });
+    }
+
+    const performer = lecture.sheikhId ? (lecture.sheikhId.nameArabic || lecture.sheikhId.nameEnglish) : undefined;
+    const result = await postLectureAudio({
+      audioUrl: lecture.audioUrl,
+      caption,
+      title: lecture.titleArabic,
+      performer,
+      duration: lecture.duration
+    });
+
+    if (!result.ok) {
+      return res.status(502).json({ success: false, tooLarge: !!result.tooLarge, message: result.error || 'Telegram post failed.' });
+    }
+
+    await Lecture.findByIdAndUpdate(req.params.id, {
+      telegram: { posted: true, messageId: result.messageId, postedAt: new Date() }
+    });
+
+    res.json({ success: true, messageId: result.messageId, link: messageLink(result.messageId) });
+  } catch (error) {
+    console.error('Telegram post error:', error);
+    captureException(error, req);
+    res.status(500).json({ success: false, message: 'Error posting to Telegram: ' + error.message });
   }
 });
 
