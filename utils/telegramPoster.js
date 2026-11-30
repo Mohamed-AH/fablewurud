@@ -90,9 +90,44 @@ async function postLectureAudio({ audioUrl, caption, title, performer, duration 
       const desc = (data && data.description) || `HTTP ${resp.status}`;
       return { ok: false, error: `Telegram rejected the post: ${desc}` };
     }
-    return { ok: true, messageId: data.result.message_id };
+    const messageId = data.result.message_id;
+
+    // Phase 3: now that the post exists, deep-link the "listen via Telegram"
+    // box to THIS post (t.me/<channel>/<id>) instead of the generic channel
+    // link. Best-effort — the post already succeeded, so a failed edit is not
+    // fatal. Needs the bot's "Edit Messages" right and a @username channel.
+    let selfLinked = false;
+    const self = messageLink(messageId);
+    if (self && channel.startsWith('@') && caption) {
+      const channelUrl = `https://t.me/${channel.slice(1)}`;
+      // Replace the bare channel URL (not one already followed by /<id>).
+      const re = new RegExp(channelUrl.replace(/[.]/g, '\\.') + '(?!/)', 'g');
+      if (re.test(caption)) {
+        const newCaption = caption.replace(re, self);
+        if (newCaption !== caption && [...newCaption].length <= CAPTION_LIMIT) {
+          selfLinked = await editMessageCaption(token, channel, messageId, newCaption);
+        }
+      }
+    }
+
+    return { ok: true, messageId, selfLinked };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
+  }
+}
+
+/** Edit a posted message's caption. Returns true on success, false otherwise (best-effort). */
+async function editMessageCaption(token, channel, messageId, caption) {
+  try {
+    const resp = await fetch(`${TG_API}/bot${token}/editMessageCaption`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: channel, message_id: messageId, caption })
+    });
+    const data = await resp.json().catch(() => null);
+    return !!(data && data.ok);
+  } catch (_) {
+    return false;
   }
 }
 
