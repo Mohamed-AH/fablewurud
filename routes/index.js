@@ -1173,6 +1173,10 @@ Disallow: /admin/
 Disallow: /api/
 Disallow: /auth/
 Disallow: /article-editor/
+# Audio stream + file download endpoints: no SEO value, they 302 to time-limited
+# signed URLs, and crawling them inflated download counts + origin bandwidth.
+Disallow: /download/
+Disallow: /stream/
 # Block query-parameter crawl traps (filter/sort/search/pagination combinations
 # multiply into thousands of near-duplicate URLs and burn bandwidth). Canonical
 # content pages (/lectures/*, /series/*, /articles/*, /najmi/*) stay crawlable.

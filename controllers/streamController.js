@@ -9,6 +9,7 @@ const { isValidObjectId } = require('../utils/validators');
 const { recordAudioPlay } = require('../utils/metrics');
 const sentryMetrics = require('../utils/sentryMetrics');
 const { captureException } = require('../utils/errorReporter');
+const { isBotRequest } = require('../utils/botDetect');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -53,7 +54,9 @@ const isInitialPlaybackRequest = (req) => {
 const streamAudio = async (req, res) => {
   try {
     const lectureId = req.params.id;
-    const countThisPlay = isInitialPlaybackRequest(req);
+    // Count a play only on the initial (non-seek) request AND only for humans —
+    // bots/crawlers that hit /stream don't run the JS player but can still probe it.
+    const countThisPlay = isInitialPlaybackRequest(req) && !isBotRequest(req);
 
     // Validate ID format
     if (!isValidObjectId(lectureId)) {
@@ -172,6 +175,11 @@ const streamAudio = async (req, res) => {
 const downloadAudio = async (req, res) => {
   try {
     const lectureId = req.params.id;
+    // The download button is a crawlable <a href="/download/:id">, and this route
+    // increments downloadCount on the 302 redirect — so crawlers following the
+    // anchor would inflate the count. Only count human-looking requests. The file
+    // still redirects/serves for everyone; this gates the analytics tick only.
+    const countThisDownload = !isBotRequest(req);
 
     // Validate ID format
     if (!isValidObjectId(lectureId)) {
@@ -219,9 +227,11 @@ const downloadAudio = async (req, res) => {
         }
 
         res.redirect(302, downloadUrl);
-        Lecture.updateOne({ _id: lecture._id }, { $inc: { downloadCount: 1 } }).catch(err => {
-          console.error('Error incrementing download count:', err);
-        });
+        if (countThisDownload) {
+          Lecture.updateOne({ _id: lecture._id }, { $inc: { downloadCount: 1 } }).catch(err => {
+            console.error('Error incrementing download count:', err);
+          });
+        }
         sentryMetrics.audioDownload(isOci ? 'oci' : 'r2', lecture.fileSize ? lecture.fileSize / 1024 / 1024 : 0);
         return;
       } catch (err) {
@@ -236,9 +246,11 @@ const downloadAudio = async (req, res) => {
       try {
         const parUrl = await createPreAuthenticatedRequest(lecture.audioFileName, 1);
         res.redirect(302, parUrl);
-        Lecture.updateOne({ _id: lecture._id }, { $inc: { downloadCount: 1 } }).catch(err => {
-          console.error('Error incrementing download count:', err);
-        });
+        if (countThisDownload) {
+          Lecture.updateOne({ _id: lecture._id }, { $inc: { downloadCount: 1 } }).catch(err => {
+            console.error('Error incrementing download count:', err);
+          });
+        }
         sentryMetrics.audioDownload('oci', lecture.fileSize ? lecture.fileSize / 1024 / 1024 : 0);
         return;
       } catch (err) {
@@ -271,10 +283,12 @@ const downloadAudio = async (req, res) => {
     const fileStream = fs.createReadStream(filePath);
     fileStream.pipe(res);
 
-    // Increment download count after starting stream (fire-and-forget)
-    Lecture.updateOne({ _id: lecture._id }, { $inc: { downloadCount: 1 } }).catch(err => {
-      console.error('Error incrementing download count:', err);
-    });
+    // Increment download count after starting stream (fire-and-forget; humans only)
+    if (countThisDownload) {
+      Lecture.updateOne({ _id: lecture._id }, { $inc: { downloadCount: 1 } }).catch(err => {
+        console.error('Error incrementing download count:', err);
+      });
+    }
 
     // Track download metric
     sentryMetrics.audioDownload('local', lecture.fileSize ? lecture.fileSize / 1024 / 1024 : 0);
