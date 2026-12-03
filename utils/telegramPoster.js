@@ -19,6 +19,7 @@
 const { fmtDuration, DURATION_PLACEHOLDER } = require('./telegramCaption');
 
 const TG_API = 'https://api.telegram.org';
+const URL_SIZE_LIMIT = 20 * 1024 * 1024;    // Telegram's URL-fetch cap (20 MB)
 const UPLOAD_SIZE_LIMIT = 50 * 1024 * 1024; // Bot API multipart-upload cap (50 MB)
 const CAPTION_LIMIT = 1024;                 // Bot API audio-caption cap
 
@@ -49,12 +50,14 @@ async function remoteSize(url) {
 /**
  * Post a lecture's audio + caption to the channel.
  *
- * Always UPLOADS the bytes (multipart) with an explicit audio MIME type, rather
- * than handing Telegram the URL — sending by URL let R2's generic content-type
- * (octet-stream) make Telegram render the post as a FILE instead of an audio
- * player. Uploading with audio/mp4 forces the audio player every time. Telegram
- * also extracts the real duration from the uploaded file and returns it, which
- * we use to fill the caption's {المدة} placeholder and backfill the lecture.
+ * Delivery is ZERO-EGRESS by default: Telegram fetches the file straight from R2
+ * via a short-lived presigned URL that forces an audio Content-Type (so it
+ * renders as an audio player, not a document — the public URL may serve
+ * octet-stream on old imports). The server only streams the bytes itself (which
+ * costs Render egress) for files Telegram can't fetch by URL: non-R2 (OCI) files
+ * or anything over the 20 MB URL-fetch limit. Either way Telegram extracts the
+ * real duration and returns it, which we use to fill the caption's {المدة}
+ * placeholder and backfill the lecture.
  *
  * @returns {Promise<{ok:boolean, messageId?:number, extractedDuration?:number, captionEdited?:boolean, error?:string, tooLarge?:boolean, size?:number}>}
  */
@@ -88,10 +91,28 @@ async function postLectureAudio({ audioUrl, caption, title, performer, duration 
   };
 
   try {
-    const resp = await sendByUpload(endpoint, channel, audioUrl, caption, meta);
-    const data = await resp.json().catch(() => null);
+    // Prefer zero-egress delivery (Telegram fetches from R2 via a presigned URL).
+    // Fall back to streaming the bytes only when that's not possible.
+    const presigned = (!size || size <= URL_SIZE_LIMIT)
+      ? await presignedAudioUrl(audioUrl)
+      : null;
+
+    let data;
+    if (presigned) {
+      let resp = await sendByUrl(endpoint, channel, presigned, caption, meta);
+      data = await resp.json().catch(() => null);
+      // Unknown-size file that turned out too big for a URL fetch → upload instead.
+      if (data && !data.ok && /too big|too large/i.test(data.description || '')) {
+        resp = await sendByUpload(endpoint, channel, audioUrl, caption, meta);
+        data = await resp.json().catch(() => null);
+      }
+    } else {
+      const resp = await sendByUpload(endpoint, channel, audioUrl, caption, meta);
+      data = await resp.json().catch(() => null);
+    }
+
     if (!data || !data.ok) {
-      const desc = (data && data.description) || `HTTP ${resp.status}`;
+      const desc = (data && data.description) || 'unknown error';
       return { ok: false, error: `Telegram rejected the post: ${desc}` };
     }
     const result = data.result;
@@ -136,6 +157,41 @@ async function editMessageCaption(token, channel, messageId, caption) {
     return !!(data && data.ok);
   } catch (_) {
     return false;
+  }
+}
+
+/** Zero-egress path: hand Telegram a URL (a presigned R2 URL); it fetches the file itself. */
+function sendByUrl(endpoint, channel, audioUrl, caption, meta) {
+  const body = { chat_id: channel, audio: audioUrl, caption: caption || '' };
+  if (meta.title) body.title = meta.title;
+  if (meta.performer) body.performer = meta.performer;
+  if (meta.duration) body.duration = meta.duration;
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+}
+
+/**
+ * Short-lived presigned R2 URL for the lecture's audio that forces an audio
+ * Content-Type, so Telegram renders an audio player and fetches straight from
+ * R2 (no bytes through the server). Returns null for non-R2 files (then we
+ * upload) or if R2/presigning isn't available.
+ */
+async function presignedAudioUrl(audioUrl) {
+  try {
+    const r2 = require('./r2Storage');
+    if (!r2.isR2Url || !r2.isR2Url(audioUrl)) return null;
+    const key = r2.r2KeyFromPublicUrl(audioUrl);
+    if (!key) return null;
+    const { name, type } = audioFileMeta(audioUrl, null);
+    return await r2.createR2PresignedUrl(key, 3600, {
+      responseContentType: type,
+      responseContentDisposition: `inline; filename="${encodeURIComponent(name)}"`
+    });
+  } catch (_) {
+    return null; // R2 not configured / presign failed → fall back to upload
   }
 }
 

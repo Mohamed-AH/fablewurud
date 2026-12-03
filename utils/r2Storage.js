@@ -130,16 +130,30 @@ async function getR2ObjectMetadata(objectName) {
   }
 }
 
-async function createR2PresignedUrl(objectName, expirySeconds = 3600) {
+async function createR2PresignedUrl(objectName, expirySeconds = 3600, options = {}) {
   const client = r2.client;
   if (!client) throw new Error('R2 client not initialized');
 
+  // response-* overrides let a signed GET dictate the Content-Type/Disposition
+  // the object is served with, regardless of what's stored on it (used so
+  // Telegram renders audio even when an old import was stored as octet-stream).
   const command = new GetObjectCommand({
     Bucket: r2.getBucketName(),
-    Key: objectName
+    Key: objectName,
+    ...(options.responseContentType ? { ResponseContentType: options.responseContentType } : {}),
+    ...(options.responseContentDisposition ? { ResponseContentDisposition: options.responseContentDisposition } : {})
   });
 
   return getSignedUrl(client, command, { expiresIn: expirySeconds });
+}
+
+/** Extract the R2 object key from a public R2 URL (`${R2_PUBLIC_URL}/<key>`), or null. */
+function r2KeyFromPublicUrl(url) {
+  const base = process.env.R2_PUBLIC_URL;
+  if (!base || !url || !url.startsWith(base)) return null;
+  let key = url.slice(base.length).replace(/^\/+/, '');
+  try { key = decodeURIComponent(key); } catch (_) { /* keep raw */ }
+  return key || null;
 }
 
 module.exports = {
@@ -148,6 +162,7 @@ module.exports = {
   objectExistsR2,
   getR2PublicUrl,
   isR2Url,
+  r2KeyFromPublicUrl,
   getR2ObjectMetadata,
   createR2PresignedUrl,
   isConfigured: r2.isConfigured
