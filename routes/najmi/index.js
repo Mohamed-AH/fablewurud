@@ -17,6 +17,7 @@ const { Lecture, Series, Publication, SiteSettings } = require('../../models');
 const { getNajmiSheikh } = require('../../utils/najmiSheikh');
 const cache = require('../../utils/cache');
 const { captureException } = require('../../utils/errorReporter');
+const { isBotRequest } = require('../../utils/botDetect');
 
 const NAJMI_TTL = 600; // 10 min; invalidated on admin changes via invalidateHomepageCache()
 const NAJMI_KEYWORDS_AR = 'الشيخ أحمد النجمي, العلامة أحمد بن يحيى النجمي, مفتي جازان, شرح صحيح مسلم, تأسيس الأحكام, فتح الرب الودود, دروس النجمي, كتب النجمي, المنهج السلفي';
@@ -397,8 +398,11 @@ router.get('/library/:shortId(\\d+)/download', requireNajmiSheikh, async (req, r
       sheikhId: req.najmiSheikh._id
     }).select('fileUrl');
     if (!pub || !pub.fileUrl) return res.status(404).send('الملف غير موجود');
-    // Fire-and-forget increment (don't block the redirect)
-    Publication.updateOne({ _id: pub._id }, { $inc: { downloadCount: 1 } }).catch(() => {});
+    // Fire-and-forget increment (don't block the redirect) — humans only, so
+    // crawlers following the download link don't inflate the count.
+    if (!isBotRequest(req)) {
+      Publication.updateOne({ _id: pub._id }, { $inc: { downloadCount: 1 } }).catch(() => {});
+    }
     res.redirect(pub.fileUrl);
   } catch (err) {
     console.error('Najmi download error:', err);

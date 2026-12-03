@@ -18,6 +18,7 @@ const {
 const sentryMetrics = require('../../utils/sentryMetrics');
 const { captureException } = require('../../utils/errorReporter');
 const { withTransaction } = require('../../utils/dbTransaction');
+const { isBotRequest } = require('../../utils/botDetect');
 const rateLimit = require('express-rate-limit');
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -563,9 +564,11 @@ router.post('/:id/verify-duration', publicWriteLimiter, verifyDurationValidation
 // @access  Public
 router.post('/:id/play', publicWriteLimiter, playCountValidation, async (req, res) => {
   try {
+    // Count plays from humans only; bots/crawlers that POST here don't move the needle.
+    const update = isBotRequest(req) ? {} : { $inc: { playCount: 1 } };
     const lecture = await Lecture.findByIdAndUpdate(
       req.params.id,
-      { $inc: { playCount: 1 } },
+      update,
       { new: true }
     );
 
