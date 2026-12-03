@@ -239,7 +239,13 @@ app.use((req, res, next) => {
     // so keep both uncached to be safe — /stream itself just points at the
     // permanent R2 public URL.
     const noStorePrefixes = ['/admin', '/auth', '/article-editor', '/api', '/search', '/download', '/stream'];
+    // The Najmi PDF-download route (/najmi/library/:id/download) 302-redirects to
+    // the file and increments a download count — never cache it (a cached 302
+    // would freeze the redirect and skip the count), even though the rest of
+    // /najmi/* is cached very long below.
+    const isNajmiDownload = req.path.startsWith('/najmi/') && req.path.endsWith('/download');
     const isPrivate = req.method !== 'GET' ||
+      isNajmiDownload ||
       noStorePrefixes.some(p => req.path === p || req.path.startsWith(p + '/'));
 
     if (isPrivate) {
@@ -271,6 +277,12 @@ app.use((req, res, next) => {
       const isFresh = freshExact.includes(req.path) ||
         freshPrefixes.some(p => req.path === p || req.path.startsWith(p + '/'));
 
+      // The Najmi archive is a fully static, completed collection — nothing is
+      // added or edited after publishing — so it can cache far longer than the
+      // 7-day default. (Its download route is excluded above.) If a Najmi page
+      // ever IS changed, do a Cloudflare purge to refresh it.
+      const isNajmi = req.path === '/najmi' || req.path.startsWith('/najmi/');
+
       if (isFresh) {
         // ~15 min fresh at the edge, may serve stale up to 30 min more while it
         // revalidates in the background. Raised from 5 min to cut origin HTML
@@ -279,9 +291,14 @@ app.use((req, res, next) => {
         // lecture's own detail page is live immediately regardless (that's the
         // long-TTL branch, written fresh on publish).
         res.set('Cache-Control', 'public, max-age=0, s-maxage=900, stale-while-revalidate=1800');
+      } else if (isNajmi) {
+        // Static Najmi archive — hold 30 days at the edge (+1 day stale). Almost
+        // all of it is served from Cloudflare, so it costs ~zero origin bandwidth.
+        res.set('Cache-Control', 'public, max-age=0, s-maxage=2592000, stale-while-revalidate=86400');
       } else {
-        // Immutable/long-tail — hold 7 days at the edge, serve stale while
-        // revalidating. This is where the bandwidth savings live.
+        // Immutable/long-tail (lecture/article detail pages) — hold 7 days at the
+        // edge, serve stale while revalidating. (Shorter than Najmi because a
+        // lecture can still be edited, e.g. a duration backfill.)
         res.set('Cache-Control', 'public, max-age=0, s-maxage=604800, stale-while-revalidate=86400');
       }
     }
