@@ -272,9 +272,13 @@ app.use((req, res, next) => {
         freshPrefixes.some(p => req.path === p || req.path.startsWith(p + '/'));
 
       if (isFresh) {
-        // ~5 min fresh at the edge, may serve stale up to 10 min while it
-        // revalidates in the background — new lectures appear quickly.
-        res.set('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
+        // ~15 min fresh at the edge, may serve stale up to 30 min more while it
+        // revalidates in the background. Raised from 5 min to cut origin HTML
+        // egress (listing pages were the bulk of Render->Cloudflare bandwidth);
+        // new lectures still surface within ~15 min with no manual purge. The
+        // lecture's own detail page is live immediately regardless (that's the
+        // long-TTL branch, written fresh on publish).
+        res.set('Cache-Control', 'public, max-age=0, s-maxage=900, stale-while-revalidate=1800');
       } else {
         // Immutable/long-tail — hold 7 days at the edge, serve stale while
         // revalidating. This is where the bandwidth savings live.
