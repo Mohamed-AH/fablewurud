@@ -322,6 +322,11 @@ app.get('/health', (req, res) => {
   });
 });
 
+// Public content-stats route for external monitoring (counts only, no PII).
+// Registered before dbHealthMiddleware so it can return its own 503 when the DB
+// is down; it caches the counts in memory for 10 minutes.
+app.use('/api/stats', require('./routes/api/stats'));
+
 // Sentry verification route - intentional error for testing
 // Gated to non-production so it can't be used to flood Sentry / probe error handling.
 if (!isProduction) {
