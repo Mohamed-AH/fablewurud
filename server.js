@@ -199,6 +199,10 @@ app.use(express.static(path.join(__dirname, 'public'), {
   etag: true,
   lastModified: true,
   setHeaders: (res, filePath) => {
+    // Correct content-type for the PWA manifest (some mime tables miss it).
+    if (filePath.endsWith('.webmanifest')) {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    }
     // Set immutable for versioned assets
     if (isProduction) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
