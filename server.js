@@ -85,6 +85,17 @@ app.set('layout', 'layout');
 //app.set('layout extractScripts', true);
 //app.set('layout extractStyles', true);
 
+// Allow the R2 public host (custom domain, else r2.dev) for <audio>/fetch.
+// Derived from R2_PUBLIC_URL so it auto-tracks whatever that's set to; *.r2.dev
+// is kept alongside it so existing stored r2.dev URLs keep working during/after
+// a custom-domain switch. OCI has its own host listed below.
+const r2PublicOrigin = (() => {
+  try { return process.env.R2_PUBLIC_URL ? new URL(process.env.R2_PUBLIC_URL).origin : null; }
+  catch (_) { return null; }
+})();
+const r2CspHosts = ['https://*.r2.dev',
+  ...(r2PublicOrigin && !r2PublicOrigin.includes('.r2.dev') ? [r2PublicOrigin] : [])];
+
 // Security middleware
 app.use(helmet({
   contentSecurityPolicy: {
@@ -95,8 +106,8 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdn.quilljs.com", "https://cdn.jsdelivr.net"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
       imgSrc: ["'self'", "data:", "https:", "blob:"],
-      mediaSrc: ["'self'", "blob:", "https://objectstorage.me-jeddah-1.oraclecloud.com", "https://*.r2.dev"],
-      connectSrc: ["'self'", "https://objectstorage.me-jeddah-1.oraclecloud.com", "https://*.r2.dev", "https://unpkg.com", "https://cdn.quilljs.com", "https://cdn.jsdelivr.net"],
+      mediaSrc: ["'self'", "blob:", "https://objectstorage.me-jeddah-1.oraclecloud.com", ...r2CspHosts],
+      connectSrc: ["'self'", "https://objectstorage.me-jeddah-1.oraclecloud.com", ...r2CspHosts, "https://unpkg.com", "https://cdn.quilljs.com", "https://cdn.jsdelivr.net"],
       frameSrc: ["https://accounts.google.com"],
       objectSrc: ["'none'"],
       upgradeInsecureRequests: isProduction ? [] : null,

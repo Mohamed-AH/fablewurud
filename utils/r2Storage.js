@@ -99,10 +99,18 @@ function getR2PublicUrl(objectName) {
   return `${publicUrl}/${encodedName}`;
 }
 
+// Legacy/dev public host. Stored URLs may still use the bucket's r2.dev domain
+// even after R2_PUBLIC_URL is switched to a custom domain (both serve the SAME
+// bucket, so the object key — the path — is identical). Recognising both keeps
+// presign (Telegram zero-egress, download Content-Disposition) working for old
+// rows regardless of whether/when the DB is migrated.
+const R2_DEV_RE = /^https:\/\/[^/]+\.r2\.dev(\/|$)/i;
+
 function isR2Url(url) {
+  if (!url) return false;
   const publicUrl = process.env.R2_PUBLIC_URL;
-  if (!publicUrl || !url) return false;
-  return url.startsWith(publicUrl);
+  if (publicUrl && url.startsWith(publicUrl)) return true;
+  return R2_DEV_RE.test(url); // legacy / mixed r2.dev URLs
 }
 
 async function getR2ObjectMetadata(objectName) {
@@ -149,9 +157,17 @@ async function createR2PresignedUrl(objectName, expirySeconds = 3600, options = 
 
 /** Extract the R2 object key from a public R2 URL (`${R2_PUBLIC_URL}/<key>`), or null. */
 function r2KeyFromPublicUrl(url) {
+  if (!url) return null;
   const base = process.env.R2_PUBLIC_URL;
-  if (!base || !url || !url.startsWith(base)) return null;
-  let key = url.slice(base.length).replace(/^\/+/, '');
+  let key;
+  if (base && url.startsWith(base)) {
+    key = url.slice(base.length);               // custom domain or configured host
+  } else if (R2_DEV_RE.test(url)) {
+    key = url.replace(/^https:\/\/[^/]+\.r2\.dev/i, ''); // legacy r2.dev host
+  } else {
+    return null;
+  }
+  key = key.replace(/^\/+/, '');
   try { key = decodeURIComponent(key); } catch (_) { /* keep raw */ }
   return key || null;
 }
