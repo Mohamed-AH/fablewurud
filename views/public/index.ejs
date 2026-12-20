@@ -2714,6 +2714,13 @@
 </div>
 
 <!-- 24-hour rebroadcast card slot (rebroadcast/mini.js renders into this; falls back to a bottom bar if absent) -->
+<style>
+  /* Align the rebroadcast card with the site's centered content column
+     instead of spanning full-bleed. The widget itself (mini.js) controls
+     its internal layout/padding. */
+  #dj-live { max-width: 960px; margin: 18px auto 0; padding: 0 16px; box-sizing: border-box; }
+  #dj-live:empty { display: none; }
+</style>
 <div id="dj-live"></div>
 
 <!-- Cross-archive invitation banner → Sheikh Ahmed Al-Najmi's teal realm -->
