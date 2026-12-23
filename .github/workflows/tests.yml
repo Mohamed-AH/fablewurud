@@ -68,7 +68,8 @@ jobs:
   # ============================================================================
   e2e-tests:
     name: E2E Tests (${{ matrix.shard }})
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which the locked Playwright does not support.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     services:

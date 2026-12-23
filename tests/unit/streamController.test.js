@@ -64,8 +64,10 @@ describe('Stream Controller', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     jest.spyOn(console, 'log').mockImplementation(() => {});
 
+    // A real browser UA: requests without one are treated as bots and not counted.
     mockReq = {
-      params: { id: '507f1f77bcf86cd799439011' }
+      params: { id: '507f1f77bcf86cd799439011' },
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' }
     };
 
     mockRes = {
@@ -123,6 +125,20 @@ describe('Stream Controller', () => {
         { _id: mockLecture._id },
         { $inc: { playCount: 1 } }
       );
+    });
+
+    it('should redirect bots without counting a play', async () => {
+      const mockLecture = {
+        _id: '507f1f77bcf86cd799439011',
+        audioUrl: 'https://objectstorage.example.com/audio.m4a'
+      };
+      Lecture.findById.mockResolvedValue(mockLecture);
+      mockReq.headers['user-agent'] = 'Googlebot/2.1';
+
+      await streamAudio(mockReq, mockRes);
+
+      expect(mockRes.redirect).toHaveBeenCalledWith(mockLecture.audioUrl);
+      expect(Lecture.updateOne).not.toHaveBeenCalled();
     });
 
     it('should redirect to OCI if configured and audioFileName exists', async () => {
