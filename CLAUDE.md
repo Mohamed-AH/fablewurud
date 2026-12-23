@@ -224,6 +224,11 @@ Prep so the single R2 bucket (one `R2_PUBLIC_URL`; holds **Hasan audio + Najmi a
 - **`scripts/migrate-r2-urls.js`** (dry-run default, `--apply`, `--to https://cdn… / --env`): rewrites only the `*.r2.dev` **host** on `Lecture.audioUrl` (both realms) + `Publication.fileUrl` (PDFs), preserving the key incl. `pdf/`; **leaves OCI + everything else untouched**. Optional (dual-host already keeps old URLs working) — run it to make the DB consistent and retire r2.dev.
 - **Owner steps:** Cloudflare R2 → bucket → Settings → Public access → **Custom Domains → Connect** `cdn.rasmihassan.com` (auto DNS+cert; Namecheap untouched since DNS is on Cloudflare) → wait Active → set Render **`R2_PUBLIC_URL=https://cdn.rasmihassan.com`** + redeploy → run the migration (dry-run then `--apply`) → optional Cloudflare Cache Rule on the subdomain. Test `tests/unit/r2Storage.test.js`. **Status: PR open (owner review).**
 
+### 🎨 Home page visual refresh (2026-12-23)
+CSS-only restyle of the Hasan home page, in the style of the owner's newer sites. Everything is in `public/css/home-refresh.css`, linked (versioned) only from `views/public/index.ejs`; it overrides that view's inline styles, hence the `!important` flags. All sections share one column, `--hr-col`. It also positions the `#dj-live` card, because the global `*{margin:0}` reset beats the widget's own centring. Rollback steps are in the file header.
+- `/rebroadcast/mini.js` is served by the host, not by this repo.
+- **Check that CI is green before merging.** It was red on `main` from PR #40 to #46 without being noticed.
+
 ### Known / open
 - **Cached-error cleanup:** after switching rule #2 to respect-origin, do a one-time **Purge Everything** (cached errors from the boot DB-hiccup don't self-heal). Owner had declined purge for the encoding issue (self-heals) — errors are the exception.
 - **Dead legacy root-slug URLs** (`/sayl-yqwl-218`, `/adaa-slah-almwmn-69`, `/jdydalmqalat-306`…, form `<slug>-<number>`) have **no route** → 404. If they're old indexed URLs where `<number>`=shortId, an optional `/<slug>-<shortId>` → 301 `/lectures/<shortId>` route would recover SEO. Owner decision pending.
