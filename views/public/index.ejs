@@ -2664,6 +2664,7 @@
     }
   }
 </style>
+<link rel="stylesheet" href="/css/home-refresh.css<%= typeof v !== 'undefined' ? v : '' %>">
 
 <!-- Search Hero -->
 <div class="search-hero">
@@ -2713,15 +2714,7 @@
   <% } %>
 </div>
 
-<!-- 24-hour rebroadcast card slot (rebroadcast/mini.js renders into this; falls back to a bottom bar if absent) -->
-<style>
-  /* Align the rebroadcast card with the site's centered content column
-     instead of sticking to one edge: the site's global margin reset beats the
-     widget's own centring. 984px = the 960px card + 12px gutters, so its edges
-     match the Najmi banner below. mini.js controls the card's internals. */
-  #dj-live { max-width: 984px; margin: 18px auto 0; padding: 0 12px; box-sizing: border-box; }
-  #dj-live:empty { display: none; }
-</style>
+<!-- 24-hour rebroadcast card slot (rebroadcast/mini.js renders into this; falls back to a bottom bar if absent; placed by home-refresh.css) -->
 <div id="dj-live"></div>
 
 <!-- Cross-archive invitation banner → Sheikh Ahmed Al-Najmi's teal realm -->
