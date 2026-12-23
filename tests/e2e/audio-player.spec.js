@@ -306,10 +306,11 @@ test.describe('Audio Player - Error Handling', () => {
       // Should have no console errors (or only expected network errors)
       const criticalErrors = consoleErrors.filter(error =>
         !error.includes('404') && // Ignore 404s for missing audio
-        !error.includes('net::ERR') // Ignore network errors
+        !error.includes('net::ERR') && // Ignore network errors
+        !error.includes('/rebroadcast/mini.js') // Served by the host, not by this repo
       );
 
-      expect(criticalErrors.length).toBe(0);
+      expect(criticalErrors).toEqual([]);
     }
   });
 });

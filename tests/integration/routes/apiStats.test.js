@@ -11,15 +11,15 @@ jest.mock('../../../utils/errorReporter', () => ({
 }));
 
 // Chainable findOne().sort().select().lean() mock.
-const findOneResult = { value: null };
-const leanMock = jest.fn(() => Promise.resolve(findOneResult.value));
-const selectMock = jest.fn(() => ({ lean: leanMock }));
-const sortMock = jest.fn(() => ({ select: selectMock }));
+const mockFindOneResult = { value: null };
+const mockLean = jest.fn(() => Promise.resolve(mockFindOneResult.value));
+const mockSelect = jest.fn(() => ({ lean: mockLean }));
+const mockSort = jest.fn(() => ({ select: mockSelect }));
 
 jest.mock('../../../models', () => ({
   Lecture: {
     countDocuments: jest.fn(),
-    findOne: jest.fn(() => ({ sort: sortMock }))
+    findOne: jest.fn(() => ({ sort: mockSort }))
   }
 }));
 
@@ -50,7 +50,7 @@ describe('GET /api/stats', () => {
     app = makeApp();
     statsRouter._resetCache();
     jest.clearAllMocks();
-    findOneResult.value = null;
+    mockFindOneResult.value = null;
     // default: connected
     setReadyState(1);
   });
@@ -61,7 +61,7 @@ describe('GET /api/stats', () => {
 
   it('returns counts, latestLectureAt and time when connected', async () => {
     Lecture.countDocuments.mockResolvedValue(42);
-    findOneResult.value = { createdAt: new Date('2026-12-01T10:00:00.000Z') };
+    mockFindOneResult.value = { createdAt: new Date('2026-12-01T10:00:00.000Z') };
 
     const res = await request(app).get('/api/stats');
 
@@ -75,7 +75,7 @@ describe('GET /api/stats', () => {
     expect(Lecture.countDocuments).toHaveBeenCalledWith({ published: true });
     // Newest via the { published: 1, createdAt: -1 } index.
     expect(Lecture.findOne).toHaveBeenCalledWith({ published: true });
-    expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
+    expect(mockSort).toHaveBeenCalledWith({ createdAt: -1 });
   });
 
   it('sets Cache-Control: no-store and X-Robots-Tag: noindex', async () => {
@@ -87,7 +87,7 @@ describe('GET /api/stats', () => {
 
   it('returns null latestLectureAt when there are no published lectures', async () => {
     Lecture.countDocuments.mockResolvedValue(0);
-    findOneResult.value = null;
+    mockFindOneResult.value = null;
     const res = await request(app).get('/api/stats');
     expect(res.status).toBe(200);
     expect(res.body.lectures).toBe(0);
@@ -96,7 +96,7 @@ describe('GET /api/stats', () => {
 
   it('caches the count pair for 10 minutes (one query pair across repeats)', async () => {
     Lecture.countDocuments.mockResolvedValue(7);
-    findOneResult.value = { createdAt: new Date('2026-12-05T00:00:00.000Z') };
+    mockFindOneResult.value = { createdAt: new Date('2026-12-05T00:00:00.000Z') };
 
     const first = await request(app).get('/api/stats');
     const second = await request(app).get('/api/stats');

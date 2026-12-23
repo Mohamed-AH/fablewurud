@@ -368,6 +368,9 @@ describe('Lecture API Extended Tests', () => {
   });
 
   describe('POST /api/lectures/:id/play', () => {
+    // Requests without a browser user agent are treated as bots and not counted.
+    const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
     it('should increment play count', async () => {
       const sheikh = await Sheikh.create({
         nameArabic: 'الشيخ عمر'
@@ -381,6 +384,7 @@ describe('Lecture API Extended Tests', () => {
 
       const response = await request(app)
         .post(`/api/lectures/${lecture._id}/play`)
+        .set('User-Agent', BROWSER_UA)
         .expect(200);
 
       expect(response.body.success).toBe(true);
@@ -402,6 +406,7 @@ describe('Lecture API Extended Tests', () => {
 
       const response = await request(app)
         .post(`/api/lectures/${lecture._id}/play`)
+        .set('User-Agent', BROWSER_UA)
         .expect(200);
 
       expect(response.body.success).toBe(true);
